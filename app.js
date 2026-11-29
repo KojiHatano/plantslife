@@ -1,7 +1,7 @@
 'use strict';
 /* PlantsLife - 植物管理PWA。データは端末内(IndexedDB)のみに保存し、外部へ送信しない。 */
 
-const APP_VERSION = 'v11'; // リリースごとに上げる(更新ボタンの新旧判定に使う)
+const APP_VERSION = 'v12'; // リリースごとに上げる(更新ボタンの新旧判定に使う)
 
 /* ---------- ユーティリティ ---------- */
 const $ = (s, r = document) => r.querySelector(s);
@@ -365,8 +365,8 @@ function cardHtml({ p, i }) {
   const ic = (i.wToday ? '<i>💧</i>' : '') + (i.fToday ? '<i class="f">🌱</i>' : '');
   return `<div class="card${p.paused ? ' paused' : ''}" data-act="card" data-id="${p.id}">
     <div class="ph" style="${bgOf(p)}">${bgInner(p)}${p.paused ? '<div class="zz"><div>Zzz…<small>管理休止中</small></div></div>' : `<span class="tag${late ? ' late' : ''}">${status}</span>`}${ic ? `<div class="rec-ic">${ic}</div>` : ''}</div>
-    <div class="nm">${esc(p.name)}<small class="${late ? 'late' : ''}">${p.paused ? '💤 管理休止中' : `${lastLabel(i)} ・ ${nextLabel(i, true)}`}</small></div>
-    ${p.paused ? '' : `<div class="dts"><span>${lastLabel(i)}</span><span class="${late ? 'late' : ''}">${nextLabel(i)}</span></div>`}
+    <div class="nm">${esc(p.name)}<small class="${late ? 'late' : ''}">${p.paused ? `💤 管理休止中 ・ ${lastLabel(i)}` : `${lastLabel(i)} ・ ${nextLabel(i, true)}`}</small></div>
+    <div class="dts"><span>${lastLabel(i)}</span>${p.paused ? '' : `<span class="${late ? 'late' : ''}">${nextLabel(i)}</span>`}</div>
     <div class="rl">${ic}</div></div>`;
 }
 function renderGrid() {
@@ -496,7 +496,10 @@ function detailView(p) {
   const i = info(p), t = todayStr();
   const until = p.paused ? '休止中' : i.until === null ? '未設定' : i.until < 0 ? `${-i.until}日超過` : i.until === 0 ? '今日' : `${i.until}日後`;
   const rel = d => { const n = dayDiff(t, d); return n === 0 ? '今日' : n + '日前'; };
-  const recRows = (arr, ty) => arr.length ? arr.slice(0, 6).map(l => `<div class="row">${ICON[ty]} ${fmtMD(l.date)}<small>${rel(l.date)}</small><button class="x" data-act="del-log" data-lid="${l.id}" aria-label="削除">✕</button></div>`).join('') : `<div class="nil">まだ記録がありません</div>`;
+  if (!S.more) S.more = new Set();
+  // 記録が多いときは先頭のみ表示し、「すべて表示」で古い記録も編集できるようにする
+  const moreBtn = (k, n, lim) => n > lim ? `<button class="ghost" style="margin:6px 0 0;min-height:40px;font-size:13px" data-act="more" data-k="${k}">${S.more.has(k) ? '折りたたむ' : `すべて表示（${n}件）`}</button>` : '';
+  const recRows = (arr, ty, k) => arr.length ? arr.slice(0, S.more.has(k) ? 999 : 6).map(l => `<div class="row" data-act="edit-log" data-lid="${l.id}" style="cursor:pointer">${ICON[ty]} ${fmtMD(l.date)}<small>${rel(l.date)}</small><button class="x" data-act="del-log" data-lid="${l.id}" aria-label="削除">✕</button></div>`).join('') + moreBtn(k, arr.length, 6) : `<div class="nil">まだ記録がありません</div>`;
   const notes = i.e.n;
   const photos = notes.filter(l => l.photo);
   return `<div class="dwrap">
@@ -511,10 +514,10 @@ function detailView(p) {
     <div class="dcard"><div class="hd">⏱ 水やり頻度（日おき）</div>
       <div class="ivs">${SEASONS.map(([k, n]) => `<label>${n}<input type="number" inputmode="numeric" min="0" max="365" data-iv="${k}" data-id="${p.id}" value="${p.iv?.[k] ?? 0}"></label>`).join('')}</div>
       <div class="nil" style="margin-top:8px">今の季節：${SEASONS.find(s => s[0] === seasonOf(t))[1]}（0で予定なし）</div></div>
-    <div class="dcard"><div class="hd">💧 水やり記録 <button class="addb" data-act="add-log" data-t="water" data-id="${p.id}">＋ 日付を指定</button></div>${recRows(i.e.w, 'water')}</div>
-    <div class="dcard"><div class="hd">🌱 肥料記録 <button class="addb y" data-act="add-log" data-t="fert" data-id="${p.id}">＋ 日付を指定</button></div>${recRows(i.e.f, 'fert')}</div>
+    <div class="dcard"><div class="hd">💧 水やり記録 <button class="addb" data-act="add-log" data-t="water" data-id="${p.id}">＋ 日付を指定</button></div>${recRows(i.e.w, 'water', 'w')}</div>
+    <div class="dcard"><div class="hd">🌱 肥料記録 <button class="addb y" data-act="add-log" data-t="fert" data-id="${p.id}">＋ 日付を指定</button></div>${recRows(i.e.f, 'fert', 'f')}</div>
     <div class="dcard"><div class="hd">📝 育成記録 <button class="addb g" data-act="add-log" data-t="note" data-id="${p.id}">＋ 記録を追加</button></div>
-      ${notes.length ? notes.slice(0, 10).map(l => `<div class="row">${l.photo ? `<span class="pic" style="background-image:url('${lUrl(l)}')"></span>` : '📝'}<span class="tx">${esc(l.text) || '(写真のみ)'}<em>${fmtMD(l.date)}</em></span><button class="x" data-act="del-log" data-lid="${l.id}" aria-label="削除">✕</button></div>`).join('') : '<div class="nil">まだ育成記録がありません</div>'}</div>
+      ${notes.length ? notes.slice(0, S.more.has('n') ? 999 : 10).map(l => `<div class="row" data-act="edit-log" data-lid="${l.id}" style="cursor:pointer">${l.photo ? `<span class="pic" style="background-image:url('${lUrl(l)}')"></span>` : '📝'}<span class="tx">${esc(l.text) || '(写真のみ)'}<em>${fmtMD(l.date)}</em></span><button class="x" data-act="del-log" data-lid="${l.id}" aria-label="削除">✕</button></div>`).join('') + moreBtn('n', notes.length, 10) : '<div class="nil">まだ育成記録がありません</div>'}</div>
     <div class="dcard"><div class="hd">🖼 写真記録 <button class="addb g" data-act="quick-photo" data-id="${p.id}">＋ 写真を追加</button></div>
       ${photos.length ? `<div class="gal">${photos.map(l => `<div style="background-image:url('${lUrl(l)}')" data-act="view-photo" data-lid="${l.id}"><small>${fmtMD(l.date)}</small></div>`).join('')}</div>` : '<div class="nil">まだ写真がありません</div>'}</div>
     <div class="dcard"><button class="ghost danger" style="margin:0" data-act="del-plant" data-id="${p.id}">この植物を削除</button></div>
@@ -555,20 +558,32 @@ async function submitPlant(id) {
   await savePlant(p);
   closeSheet(); render(); toast(id ? '保存しました' : '登録しました');
 }
-let logPhoto = null;
-function logForm(pid, type) {
-  logPhoto = null;
+// logPhoto: 新規は Blob / null(なし)。編集中は undefined(変更なし) / Blob(差し替え) / null(外す)
+let logPhoto = null, editLog = null;
+function logForm(pid, type, log = null) {
+  editLog = log; logPhoto = log ? undefined : null;
   const p = plantOf(pid);
-  openSheet(`<h2>${ICON[type]} ${esc(p.name)} の${LABEL[type]}</h2>
-    <label class="fld">日付<input id="l-date" type="date" value="${todayStr()}" max="${todayStr()}"></label>
-    ${type === 'note' ? `<label class="fld">内容<textarea id="l-text" maxlength="1000" placeholder="新芽が出た、植え替えをした など"></textarea></label>
-    <div class="pickphoto"><div class="pv" id="pv">🖼</div><button class="ghost" style="margin:0;width:auto;padding:0 16px" data-act="pick-log-photo">写真を添付</button></div>` : ''}
+  const cur = log && log.photo ? lUrl(log) : '';
+  openSheet(`<h2>${ICON[type]} ${esc(p.name)} の${LABEL[type]}${log ? 'を編集' : ''}</h2>
+    <label class="fld">日付<input id="l-date" type="date" value="${log ? log.date : todayStr()}" max="${todayStr()}"></label>
+    ${type === 'note' ? `<label class="fld">内容<textarea id="l-text" maxlength="1000" placeholder="新芽が出た、植え替えをした など">${log ? esc(log.text) : ''}</textarea></label>
+    <div class="pickphoto"><div class="pv" id="pv" style="${cur ? `background-image:url('${cur}')` : ''}">${cur ? '' : '🖼'}</div><button class="ghost" style="margin:0;width:auto;padding:0 16px" data-act="pick-log-photo">${cur ? '写真を変更' : '写真を添付'}</button>${cur ? '<button class="ghost danger" id="rm-photo" style="margin:0;width:auto;padding:0 16px" data-act="remove-log-photo">写真を外す</button>' : ''}</div>` : ''}
     <button class="primary" data-act="save-log" data-t="${type}" data-id="${pid}">保存</button>
+    ${log ? `<button class="ghost danger" data-act="del-log" data-lid="${log.id}">この記録を削除</button>` : ''}
     <button class="ghost" data-act="close-sheet">キャンセル</button>`);
 }
 async function submitLog(pid, type) {
   const date = $('#l-date').value || todayStr();
   const text = type === 'note' ? $('#l-text').value.trim() : '';
+  if (editLog) {
+    const l = editLog;
+    const photo = logPhoto === undefined ? l.photo : logPhoto;
+    if (type === 'note' && !text && !photo) return toast('内容か写真を入れてください');
+    l.date = date;
+    if (type === 'note') { l.text = text; l.photo = photo; }
+    await DB.put('logs', l); reindex(); editLog = null;
+    closeSheet(); render(); toast('保存しました'); return;
+  }
   if (type === 'note' && !text && !logPhoto) return toast('内容か写真を入れてください');
   await addLog(pid, type, { date, text, photo: logPhoto });
   closeSheet(); render(); toast('記録しました');
@@ -650,15 +665,18 @@ document.addEventListener('click', async e => {
       case 'add-log': logForm(id, el.dataset.t); break;
       case 'pick-log-photo': pickFile((b, d) => {
         logPhoto = b; const pv = $('#pv'); pv.style.backgroundImage = `url('${URL.createObjectURL(b)}')`; pv.textContent = '';
-        $('#l-date').value = d; toast(`写真の日付（${fmtMD(d)}）を設定しました`); // 日付は変更できる
+        if (!editLog) { $('#l-date').value = d; toast(`写真の日付（${fmtMD(d)}）を設定しました`); } // 新規のみ。日付は変更できる(編集時は日付を変えない)
       }, { skip: true }); break;
+      case 'remove-log-photo': { logPhoto = null; const pv = $('#pv'); pv.style.backgroundImage = ''; pv.textContent = '🖼'; $('#rm-photo')?.remove(); break; }
+      case 'edit-log': { const l = S.logs.find(x => x.id === +el.dataset.lid); if (l) logForm(l.plantId, l.type, l); break; }
+      case 'more': { const k = el.dataset.k; S.more.has(k) ? S.more.delete(k) : S.more.add(k); renderDetail(); break; }
       case 'save-log': await submitLog(id, el.dataset.t); break;
       case 'quick-photo': pickFile(async (b, d) => { await addLog(id, 'note', { photo: b, date: d }); render(); toast(`写真を追加しました（${fmtMD(d)}）`); }, { skip: true }); break;
       case 'change-photo': pickFile(async b => { const p = plantOf(id); p.photo = b; await savePlant(p); render(); }); break;
-      case 'del-log': if (confirm('この記録を削除しますか？')) { await delLog(+el.dataset.lid); render(); } break;
+      case 'del-log': if (confirm('この記録を削除しますか？')) { await delLog(+el.dataset.lid); editLog = null; closeSheet(); render(); } break;
       case 'view-photo': {
         const l = S.logs.find(x => x.id === +el.dataset.lid);
-        openSheet(`<img src="${lUrl(l)}" alt="" style="width:100%;border-radius:14px"><p style="margin:10px 2px;font-size:13px;color:var(--sub)">${fmtMD(l.date)} ${esc(l.text)}</p><button class="ghost" data-act="close-sheet">閉じる</button>`);
+        openSheet(`<img src="${lUrl(l)}" alt="" style="width:100%;border-radius:14px"><p style="margin:10px 2px;font-size:13px;color:var(--sub)">${fmtMD(l.date)} ${esc(l.text)}</p><button class="primary" data-act="edit-log" data-lid="${l.id}">この記録を編集</button><button class="ghost" data-act="close-sheet">閉じる</button>`);
         break;
       }
       case 'del-plant': {
