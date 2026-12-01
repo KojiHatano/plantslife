@@ -521,7 +521,7 @@ function detailView(p) {
     <div class="dcard"><div class="hd">🖼 写真記録 <button class="addb g" data-act="quick-photo" data-id="${p.id}">＋ 写真を追加</button></div>
       ${photos.length ? `<div class="gal">${photos.map(l => `<div style="background-image:url('${lUrl(l)}')" data-act="view-photo" data-lid="${l.id}"><small>${fmtMD(l.date)}</small></div>`).join('')}</div>` : '<div class="nil">まだ写真がありません</div>'}</div>
     <div class="dcard"><button class="ghost danger" style="margin:0" data-act="del-plant" data-id="${p.id}">この植物を削除</button></div>
-    <div class="dact"><button class="${i.wToday ? 'done' : ''}" data-act="rec" data-t="water" data-id="${p.id}">💧 ${i.wToday ? '✓済' : '水やり'}</button><button class="${i.fToday ? 'done' : ''}" data-act="rec" data-t="fert" data-id="${p.id}">🌱 ${i.fToday ? '✓済' : '肥料'}</button><button data-act="add-log" data-t="note" data-id="${p.id}">📝 記録</button><button data-act="quick-photo" data-id="${p.id}">📷 写真</button></div></div>`;
+    <div class="dact"><button class="${i.wToday ? 'done' : 'pend'}" data-act="rec" data-t="water" data-id="${p.id}">💧 ${i.wToday ? '✓済' : '水やり'}</button><button class="${i.fToday ? 'done' : 'pend'}" data-act="rec" data-t="fert" data-id="${p.id}">🌱 ${i.fToday ? '✓済' : '肥料'}</button><button data-act="add-log" data-t="note" data-id="${p.id}">📝 記録</button><button data-act="quick-photo" data-id="${p.id}">📷 写真</button></div></div>`;
 }
 function renderDetail() {
   const d = $('#detail');
