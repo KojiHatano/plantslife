@@ -1,7 +1,7 @@
 'use strict';
 /* PlantsLife - 植物管理PWA。データは端末内(IndexedDB)のみに保存し、外部へ送信しない。 */
 
-const APP_VERSION = 'v14'; // リリースごとに上げる(更新ボタンの新旧判定に使う)
+const APP_VERSION = 'v15'; // リリースごとに上げる(更新ボタンの新旧判定に使う)
 
 /* ---------- ユーティリティ ---------- */
 const $ = (s, r = document) => r.querySelector(s);
@@ -15,7 +15,11 @@ const addDays = (s, n) => { const d = fromYmd(s); d.setDate(d.getDate() + n); re
 const fmtMD = s => { const d = fromYmd(s); return `${d.getMonth() + 1}/${d.getDate()}`; };
 const WD = ['日', '月', '火', '水', '木', '金', '土'];
 const SEASONS = [['spring', '春'], ['summer', '夏'], ['autumn', '秋'], ['winter', '冬']];
-const seasonOf = s => { const m = fromYmd(s).getMonth() + 1; return m >= 3 && m <= 5 ? 'spring' : m >= 6 && m <= 8 ? 'summer' : m >= 9 && m <= 11 ? 'autumn' : 'winter'; };
+// 日付による自動判定(春3〜5月 / 夏6〜8月 / 秋9〜11月 / 冬12〜2月)
+const autoSeason = s => { const m = fromYmd(s).getMonth() + 1; return m >= 3 && m <= 5 ? 'spring' : m >= 6 && m <= 8 ? 'summer' : m >= 9 && m <= 11 ? 'autumn' : 'winter'; };
+// 水やり頻度の計算に使う季節。ホームで手動の季節が選ばれている間は、日付に関わらずその季節を使う
+const seasonOf = s => (S.set && S.set.seasonOverride) || autoSeason(s);
+const SEASON_ICON = { spring: '🌸', summer: '🌻', autumn: '🍂', winter: '❄️' };
 const DEFAULT_IV = { spring: 5, summer: 3, autumn: 5, winter: 14 };
 const LABEL = { water: '水やり', fert: '肥料', note: '育成記録' };
 const ICON = { water: '💧', fert: '🌱', note: '📝' };
@@ -329,13 +333,26 @@ function scheduleView() {
   }
   return h;
 }
+/* 季節: ホームのアイコンから手動で切り替え(強制)。「自動」で日付判定に戻す */
+function seasonChip() {
+  const k = seasonOf(todayStr()), name = SEASONS.find(s => s[0] === k)[1];
+  return `<button class="chip season" data-act="pick-season" aria-label="季節を切り替え">${SEASON_ICON[k]} ${name}${S.set.seasonOverride ? '<small>手動</small>' : ''}</button>`;
+}
+function seasonSheet() {
+  const cur = S.set.seasonOverride || '', auto = SEASONS.find(s => s[0] === autoSeason(todayStr()))[1];
+  openSheet(`<h2>季節の切り替え</h2>
+    <div class="grp"><h4>水やりの予定に使う季節</h4><div class="opts">${SEASONS.map(([k, n]) => `<div class="opt ${cur === k ? 'on' : ''}" data-act="set-season" data-v="${k}">${SEASON_ICON[k]} ${n}</div>`).join('')}</div>
+    <div class="opts" style="margin-top:8px"><div class="opt ${cur === '' ? 'on' : ''}" data-act="set-season" data-v="">自動（日付で判定・今は${auto}）</div></div></div>
+    <p class="nil" style="margin-bottom:12px">手動で選ぶと、「自動」に戻すまで、その季節の水やり頻度で次回の予定を計算します。</p>
+    <button class="ghost" data-act="close-sheet">閉じる</button>`);
+}
 function homeView() {
   const t = new Date();
   // 植物があるのに、バックアップ未実施または7日以上経過なら促す
   const age = backupAge();
   const needBackup = S.plants.length > 0 && !S.hideBackup && (age === null || age >= BACKUP_DAYS);
   let h = needBackup ? `<div class="warnbox"><b>💾 バックアップをおすすめします</b><span>${age === null ? 'まだ書き出していません。' : `最後のバックアップから${age}日たっています。`}アイコンの削除や機種変更でデータが消えるため、定期的に書き出してください。</span><div class="wb"><button class="primary" data-act="export">今すぐ書き出す</button><button class="ghost" data-act="hide-backup">あとで</button></div></div>` : '';
-  h += `<h2 class="pg">${t.getMonth() + 1}月${t.getDate()}日 ${WD[t.getDay()]}曜日 ・ 全${S.plants.length}株</h2>${weatherCard()}`;
+  h += `<div class="pgrow"><h2 class="pg">${t.getMonth() + 1}月${t.getDate()}日 ${WD[t.getDay()]}曜日 ・ 全${S.plants.length}株</h2>${seasonChip()}</div>${weatherCard()}`;
   h += S.plants.length ? scheduleView() : `<div class="empty">まだ植物がありません。<br>「植物一覧」の右下の ＋ から登録しましょう。</div>`;
   return h;
 }
@@ -514,7 +531,7 @@ function detailView(p) {
     <div class="dcard"><div class="tg">💤 管理休止（一覧でZzz表示）<button class="sw ${p.paused ? 'on' : ''}" data-act="pause" data-id="${p.id}" aria-label="管理休止"></button></div></div>
     <div class="dcard"><div class="hd">⏱ 水やり頻度（日おき）</div>
       <div class="ivs">${SEASONS.map(([k, n]) => `<label>${n}<input type="number" inputmode="numeric" min="0" max="365" data-iv="${k}" data-id="${p.id}" value="${p.iv?.[k] ?? 0}"></label>`).join('')}</div>
-      <div class="nil" style="margin-top:8px">今の季節：${SEASONS.find(s => s[0] === seasonOf(t))[1]}（0で予定なし）</div></div>
+      <div class="nil" style="margin-top:8px">今の季節：${SEASONS.find(s => s[0] === seasonOf(t))[1]}${S.set.seasonOverride ? '（手動）' : ''}（0で予定なし）</div></div>
     <div class="dcard"><div class="hd">💧 水やり記録 <button class="addb" data-act="add-log" data-t="water" data-id="${p.id}">＋ 日付を指定</button></div>${recRows(i.e.w, 'water', 'w')}</div>
     <div class="dcard"><div class="hd">🌱 肥料記録 <button class="addb y" data-act="add-log" data-t="fert" data-id="${p.id}">＋ 日付を指定</button></div>${recRows(i.e.f, 'fert', 'f')}</div>
     <div class="dcard"><div class="hd">📝 育成記録 <button class="addb g" data-act="add-log" data-t="note" data-id="${p.id}">＋ 記録を追加</button></div>
@@ -693,6 +710,12 @@ document.addEventListener('click', async e => {
       case 'export': await backupNow(); break;
       case 'hide-backup': S.hideBackup = true; render(); break;
       case 'pick-pref': prefSheet(); break;
+      case 'pick-season': seasonSheet(); break;
+      case 'set-season': {
+        const v = el.dataset.v || null;
+        await saveSet('seasonOverride', v); closeSheet(); render();
+        toast(v ? `${SEASONS.find(s => s[0] === v)[1]}に切り替えました` : '自動（日付で判定）に戻しました'); break;
+      }
       case 'save-pref': {
         const v = $('#pref-sel').value;
         await saveSet('pref', v); await saveSet('weather', null); S.wFail = 0;
