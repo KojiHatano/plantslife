@@ -1,7 +1,7 @@
 'use strict';
 /* PlantsLife - 植物管理PWA。データは端末内(IndexedDB)のみに保存し、外部へ送信しない。 */
 
-const APP_VERSION = 'v13'; // リリースごとに上げる(更新ボタンの新旧判定に使う)
+const APP_VERSION = 'v14'; // リリースごとに上げる(更新ボタンの新旧判定に使う)
 
 /* ---------- ユーティリティ ---------- */
 const $ = (s, r = document) => r.querySelector(s);
@@ -361,11 +361,12 @@ function nextLabel(i, long = false) {
 }
 function cardHtml({ p, i }) {
   const status = i.since === null ? '水やり 未記録' : `水やり ${i.since === 0 ? '今日' : i.since + '日前'}`;
+  const ago = i.since === null ? status : `${status}（${fmtMD(i.lw)}）`; // リスト表示用: 水やり X日前（前回日）
   const late = !p.paused && i.until !== null && i.until < 0;
   const ic = (i.wToday ? '<i>💧</i>' : '') + (i.fToday ? '<i class="f">🌱</i>' : '');
   return `<div class="card${p.paused ? ' paused' : ''}" data-act="card" data-id="${p.id}">
     <div class="ph" style="${bgOf(p)}">${bgInner(p)}${p.paused ? '<div class="zz"><div>Zzz…<small>管理休止中</small></div></div>' : `<span class="tag${late ? ' late' : ''}">${status}</span>`}${ic ? `<div class="rec-ic">${ic}</div>` : ''}</div>
-    <div class="nm">${esc(p.name)}<small class="${late ? 'late' : ''}">${p.paused ? `💤 管理休止中 ・ ${lastLabel(i)}` : `${lastLabel(i)} ・ ${nextLabel(i, true)}`}</small></div>
+    <div class="nm">${esc(p.name)}<small class="${late ? 'late' : ''}">${p.paused ? `💤 管理休止中 ・ ${ago}` : `${ago} ・ ${nextLabel(i, true)}`}</small></div>
     <div class="dts"><span>${lastLabel(i)}</span>${p.paused ? '' : `<span class="${late ? 'late' : ''}">${nextLabel(i)}</span>`}</div>
     <div class="rl">${ic}</div></div>`;
 }
