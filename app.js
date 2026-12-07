@@ -1,7 +1,7 @@
 'use strict';
 /* PlantsLife - 植物管理PWA。データは端末内(IndexedDB)のみに保存し、外部へ送信しない。 */
 
-const APP_VERSION = 'v15'; // リリースごとに上げる(更新ボタンの新旧判定に使う)
+const APP_VERSION = 'v16'; // リリースごとに上げる(更新ボタンの新旧判定に使う)
 
 /* ---------- ユーティリティ ---------- */
 const $ = (s, r = document) => r.querySelector(s);
@@ -44,13 +44,26 @@ function reindex() {
 }
 const plantOf = id => S.plants.find(p => p.id === id);
 
+/* 水やり頻度の算出方法: 'season'(季節ごとの設定値) / 'avg'(直近X回の水やり日の平均間隔) */
+const FREQ_N_DEFAULT = 3, FREQ_N_MIN = 2, FREQ_N_MAX = 10;
+const freqMode = () => S.set.freqMode === 'avg' ? 'avg' : 'season';
+const freqN = () => Math.min(FREQ_N_MAX, Math.max(FREQ_N_MIN, parseInt(S.set.freqN, 10) || FREQ_N_DEFAULT));
+// 平均モードで、直近N回(同じ日は1回と数える)の水やり日が2回以上あれば、日数(四捨五入、最小1)を返す。なければ null
+function avgIntervalDays(waterLogs) {
+  if (freqMode() !== 'avg') return null;
+  const ds = [...new Set(waterLogs.map(l => l.date))].sort().reverse().slice(0, freqN());
+  if (ds.length < 2) return null;
+  return Math.max(1, Math.round(dayDiff(ds[0], ds[ds.length - 1]) / (ds.length - 1)));
+}
 function info(p) {
   const e = IDX.get(p.id) || { w: [], f: [], n: [] };
   const t = todayStr();
   const lw = e.w[0]?.date || null;
   const lf = e.f[0]?.date || null;
   const base = lw || p.acquired || t;
-  const iv = Number(p.iv?.[seasonOf(t)]) || 0;
+  // 水やり間隔: 「直近の平均」モードで記録が足りていれば平均、そうでなければ季節ごとの設定値
+  const avgIv = avgIntervalDays(e.w);
+  const iv = avgIv ?? (Number(p.iv?.[seasonOf(t)]) || 0);
   const due = iv > 0 ? addDays(base, iv) : null;
   const until = due ? dayDiff(due, t) : null;
   const since = lw ? dayDiff(t, lw) : null;
@@ -60,7 +73,7 @@ function info(p) {
     for (let i = 0; i < e.w.length - 1; i++) sum += dayDiff(e.w[i].date, e.w[i + 1].date);
     avg = sum / (e.w.length - 1);
   }
-  return { e, lw, lf, until, since, avg, due, iv, wToday: e.w.some(x => x.date === t), fToday: e.f.some(x => x.date === t) };
+  return { e, lw, lf, until, since, avg, due, iv, avgIv, wToday: e.w.some(x => x.date === t), fToday: e.f.some(x => x.date === t) };
 }
 
 /* ---------- 写真 ---------- */
@@ -298,7 +311,7 @@ function scheduleDates(p, i, end) {
   let d = i.due < t ? t : i.due;
   while (d <= end) {
     out.push(d);
-    const iv = Number(p.iv?.[seasonOf(d)]) || 0;
+    const iv = i.avgIv ?? (Number(p.iv?.[seasonOf(d)]) || 0); // 平均モードでは、その平均間隔で先の予定も展開
     if (iv <= 0) break;
     d = addDays(d, iv);
   }
@@ -459,8 +472,13 @@ function applyTheme(t) {
   try { t === 'light' || t === 'dark' ? localStorage.setItem('pl-theme', t) : localStorage.removeItem('pl-theme'); } catch { /* 無視 */ }
 }
 function dataView() {
-  const th = S.set.theme || 'auto';
+  const th = S.set.theme || 'auto', fm = freqMode();
   return `<div class="day"><h3>表示テーマ</h3><div class="themes">${[['auto', '端末に合わせる'], ['light', 'ライト'], ['dark', 'ダーク']].map(([k, n]) => `<button class="${th === k ? 'on' : ''}" data-act="set-theme" data-v="${k}">${n}</button>`).join('')}</div></div>
+    <div class="day"><h3>水やり頻度の算出方法</h3>
+    <div class="themes" style="grid-template-columns:1fr 1fr">${[['season', '季節ごとの設定値'], ['avg', '直近の平均']].map(([k, n]) => `<button class="${fm === k ? 'on' : ''}" data-act="set-freq" data-v="${k}">${n}</button>`).join('')}</div>
+    ${fm === 'avg' ? `<label class="fld" style="margin:12px 0 6px">平均に使う水やり回数（X回、${FREQ_N_MIN}〜${FREQ_N_MAX}）<input id="freq-n" type="number" inputmode="numeric" min="${FREQ_N_MIN}" max="${FREQ_N_MAX}" value="${freqN()}"></label>
+    <p style="font-size:12px;color:var(--sub);line-height:1.6">直近${freqN()}回の水やり日の間隔を平均して、次回の水やり日を計算します（例：直近3回なら2つの間隔の平均）。水やりの記録が${freqN()}回（最低2回）に満たない植物は、季節ごとの設定値を使います。</p>`
+      : `<p style="font-size:12px;color:var(--sub);line-height:1.6;margin-top:10px">植物ごとに設定した、春夏秋冬の水やり頻度で、次回の水やり日を計算します。</p>`}</div>
     <div class="day"><h3>データのバックアップ</h3>
     <div class="warnbox" style="margin:0 0 12px"><b>⚠ ホーム画面のアイコンを削除すると、データも消えます</b><span>アイコンの作り直しや機種変更の前に、必ず書き出してください。植物・記録・写真はこの端末内にだけ保存されています。</span></div>
     <div class="row">最後のバックアップ<small>${S.set.lastBackup ? fmtDT(S.set.lastBackup) : '未実施'}</small></div>
@@ -526,12 +544,12 @@ function detailView(p) {
       <div class="side"><button data-act="edit-plant" data-id="${p.id}" aria-label="編集">✎</button></div>
       <h2>${esc(p.name)}</h2><button class="chg" data-act="change-photo" data-id="${p.id}">📷 写真を変更</button></div>
     <div class="stats"><div><small>次回水やり</small><b>${until}</b></div>
-      <div><small>平均水やり間隔</small><b>${i.avg === null ? '-' : (Math.round(i.avg * 10) / 10) + '日'}</b><small>基準：${i.iv ? i.iv + '日' : '未設定'}</small></div>
+      <div><small>平均水やり間隔</small><b>${i.avg === null ? '-' : (Math.round(i.avg * 10) / 10) + '日'}</b><small>基準：${i.iv ? i.iv + '日' : '未設定'}${i.avgIv ? `（直近${freqN()}回の平均）` : ''}</small></div>
       <div><small>入手から</small><b>${Math.max(0, dayDiff(t, p.acquired || t))}日</b></div></div>
     <div class="dcard"><div class="tg">💤 管理休止（一覧でZzz表示）<button class="sw ${p.paused ? 'on' : ''}" data-act="pause" data-id="${p.id}" aria-label="管理休止"></button></div></div>
     <div class="dcard"><div class="hd">⏱ 水やり頻度（日おき）</div>
       <div class="ivs">${SEASONS.map(([k, n]) => `<label>${n}<input type="number" inputmode="numeric" min="0" max="365" data-iv="${k}" data-id="${p.id}" value="${p.iv?.[k] ?? 0}"></label>`).join('')}</div>
-      <div class="nil" style="margin-top:8px">今の季節：${SEASONS.find(s => s[0] === seasonOf(t))[1]}${S.set.seasonOverride ? '（手動）' : ''}（0で予定なし）</div></div>
+      <div class="nil" style="margin-top:8px">今の季節：${SEASONS.find(s => s[0] === seasonOf(t))[1]}${S.set.seasonOverride ? '（手動）' : ''}（0で予定なし）</div>${freqMode() === 'avg' ? `<div class="nil" style="margin-top:4px">「直近の平均」モード中：水やりの記録が${freqN()}回（最低2回）に満たない間だけ、この季節の値を使います。</div>` : ''}</div>
     <div class="dcard"><div class="hd">💧 水やり記録 <button class="addb" data-act="add-log" data-t="water" data-id="${p.id}">＋ 日付を指定</button></div>${recRows(i.e.w, 'water', 'w')}</div>
     <div class="dcard"><div class="hd">🌱 肥料記録 <button class="addb y" data-act="add-log" data-t="fert" data-id="${p.id}">＋ 日付を指定</button></div>${recRows(i.e.f, 'fert', 'f')}</div>
     <div class="dcard"><div class="hd">📝 育成記録 <button class="addb g" data-act="add-log" data-t="note" data-id="${p.id}">＋ 記録を追加</button></div>
@@ -676,6 +694,7 @@ document.addEventListener('click', async e => {
       case 'set-sort': await saveSet('sort', el.dataset.v); listOptsSheet(); renderGrid(); break;
       case 'set-rev': await saveSet('rev', !S.set.rev); listOptsSheet(); renderGrid(); break;
       case 'set-theme': await saveSet('theme', el.dataset.v); applyTheme(el.dataset.v); render(); break;
+      case 'set-freq': await saveSet('freqMode', el.dataset.v); render(); toast(el.dataset.v === 'avg' ? `直近${freqN()}回の平均で計算します` : '季節ごとの設定値で計算します'); break;
       case 'hist-view': S.hist = el.dataset.v; render(); break;
       case 'month': { const [y, m] = S.month.split('-').map(Number); const d = new Date(y, m - 1 + Number(el.dataset.v), 1); S.month = `${d.getFullYear()}-${pad(d.getMonth() + 1)}`; render(); break; }
       case 'sel-day': S.sel = el.dataset.v; render(); break;
@@ -732,6 +751,10 @@ document.addEventListener('input', e => {
 });
 document.addEventListener('change', async e => {
   const el = e.target;
+  if (el.id === 'freq-n') { // 平均に使う水やり回数X(2〜10に丸める)
+    await saveSet('freqN', Math.min(FREQ_N_MAX, Math.max(FREQ_N_MIN, parseInt(el.value, 10) || FREQ_N_DEFAULT)));
+    render(); return;
+  }
   if (el.dataset?.iv) {
     const p = plantOf(+el.dataset.id);
     p.iv = { ...p.iv, [el.dataset.iv]: Math.max(0, Math.min(365, parseInt(el.value, 10) || 0)) };
