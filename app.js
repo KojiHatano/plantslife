@@ -1,7 +1,7 @@
 'use strict';
 /* PlantsLife - 植物管理PWA。データは端末内(IndexedDB)のみに保存し、外部へ送信しない。 */
 
-const APP_VERSION = 'v16'; // リリースごとに上げる(更新ボタンの新旧判定に使う)
+const APP_VERSION = 'v17'; // リリースごとに上げる(更新ボタンの新旧判定に使う)
 
 /* ---------- ユーティリティ ---------- */
 const $ = (s, r = document) => r.querySelector(s);
@@ -317,12 +317,19 @@ function scheduleDates(p, i, end) {
   }
   return out;
 }
+// ホームのコンパクト行用: 「水やり X日前 ・ 次回 12/11」(超過は日数のみ)
+const agoLabel = i => i.since === null ? '水やり未記録' : `水やり${i.since === 0 ? '今日' : i.since + '日前'}`;
+function nextShort(i) {
+  if (i.until === null) return '次回 未設定';
+  if (i.until < 0) return `${-i.until}日超過`;
+  return i.until === 0 ? '次回 今日' : `次回 ${fmtMD(i.due)}`;
+}
 function todayRow({ p, i }) {
-  const sub = `<small class="${i.until < 0 ? 'late' : ''}">${lastLabel(i)} ・ ${nextLabel(i, true)}</small>`;
+  const sub = `<small class="${i.until < 0 ? 'late' : ''}">${agoLabel(i)} ・ ${nextShort(i)}</small>`;
   return `<div class="item"><div class="thumb" style="${bgOf(p)}" data-act="open" data-id="${p.id}">${bgInner(p)}</div>
     <div class="n" data-act="open" data-id="${p.id}">${esc(p.name)}${sub}</div>
-    <button class="btn rec ${i.wToday ? 'done' : ''}" data-act="rec" data-t="water" data-id="${p.id}">💧 ${i.wToday ? '✓済' : '水やり'}</button>
-    <button class="btn f rec ${i.fToday ? 'done' : ''}" data-act="rec" data-t="fert" data-id="${p.id}">🌱 ${i.fToday ? '✓済' : '肥料'}</button></div>`;
+    <button class="btn rec ${i.wToday ? 'done' : ''}" data-act="rec" data-t="water" data-id="${p.id}" aria-label="水やり${i.wToday ? '（記録済み）' : ''}">💧${i.wToday ? '✓' : ''}</button>
+    <button class="btn f rec ${i.fToday ? 'done' : ''}" data-act="rec" data-t="fert" data-id="${p.id}" aria-label="肥料${i.fToday ? '（記録済み）' : ''}">🌱${i.fToday ? '✓' : ''}</button></div>`;
 }
 const dayRow = (p, ic, label) => `<div class="drow" data-act="open" data-id="${p.id}"><div class="thumb s" style="${bgOf(p)}">${bgInner(p)}</div><span class="dn2">${esc(p.name)}</span><small>${ic} ${label}</small></div>`;
 function scheduleView() {
